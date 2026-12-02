@@ -198,32 +198,31 @@ def get_dashboard_metrics():
 
     conn = get_connection()
 
-    cursor = conn.cursor()
-
-    metrics = cursor.execute("""
-        SELECT
-            COUNT(
-                CASE
-                    WHEN date(transaction_time) = date('now', 'localtime')
-                    THEN 1
-                END
-            ),
-            COUNT(
-                CASE
-                    WHEN risk_score >= 60
-                    THEN 1
-                END
-            ),
-            AVG(
-                CASE
-                    WHEN risk_score IS NOT NULL
-                    THEN MIN(99, risk_score * 1.1)
-                END
-            )
-        FROM transactions
-    """).fetchone()
-
-    conn.close()
+    try:
+        metrics = conn.execute("""
+            SELECT
+                COUNT(
+                    CASE
+                        WHEN date(transaction_time) = date('now', 'localtime')
+                        THEN 1
+                    END
+                ),
+                COUNT(
+                    CASE
+                        WHEN risk_score >= 60
+                        THEN 1
+                    END
+                ),
+                AVG(
+                    CASE
+                        WHEN risk_score IS NOT NULL
+                        THEN MIN(99, risk_score * 1.1)
+                    END
+                )
+            FROM current_transactions
+        """).fetchone()
+    finally:
+        conn.close()
 
     return {
         "transactions_today": metrics[0],

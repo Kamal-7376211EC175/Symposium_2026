@@ -132,15 +132,19 @@ Investigation Priority:
 TASK
 =====================================
 
-Provide:
+Write a plain-language response of at most 120 words with exactly these
+sections:
 
-1. Executive Summary
-2. Fraud Assessment
-3. Dispute Risk Assessment
-4. Key Findings
-5. Recommended Actions
+### Assessment
+One sentence summarizing the risk and the strongest reason.
 
-Keep response concise and professional.
+### Key indicators
+Up to three short bullets based only on the supplied data.
+
+### Recommended actions
+Up to three specific, concise actions.
+
+Do not repeat all supplied metrics or add unsupported assumptions.
 
 Return in markdown format.
 
@@ -177,8 +181,8 @@ Return in markdown format.
 You are an expert banking
 fraud investigation officer.
 
-Provide concise,
-executive-level summaries.
+Write clear, concise summaries for
+banking operations teams.
 """
                     },
 
@@ -190,14 +194,22 @@ executive-level summaries.
 
                 temperature=0.2,
 
-                max_tokens=1200
+                reasoning_effort="low",
+
+                reasoning_format="hidden",
+
+                max_completion_tokens=1200
             )
 
-            return (
-                response
-                .choices[0]
-                .message.content
-            )
+            choice = response.choices[0]
+            content = choice.message.content
+            if not isinstance(content, str) or not content.strip():
+                raise RuntimeError(
+                    "The AI provider returned no text "
+                    f"(finish reason: {choice.finish_reason or 'unknown'})."
+                )
+
+            return content.strip()
 
         except Exception as e:
 

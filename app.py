@@ -10,13 +10,11 @@ from database.db import (
     initialize_database,
     get_dashboard_chart_data,
     get_current_transactions,
-    get_dispute_cases,
     mark_current_transaction_email_sent,
 )
 from database.seed_data import (
     seed_transactions,
     seed_current_transactions,
-    seed_dispute_cases,
 )
 from workflows.dispute_workflow import DisputeWorkflow
 from services.alert_service import AlertService
@@ -36,10 +34,74 @@ st.set_page_config(
     layout="wide",
 )
 
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background:
+            radial-gradient(ellipse at 85% 0%, #fff1f2 0, transparent 30%),
+            #f7f8fc;
+    }
+    [data-testid="stSidebar"] {
+        background: #111827;
+    }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
+    [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
+        color: #f9fafb;
+    }
+    [data-testid="stSidebar"] [data-baseweb="select"] > div,
+    [data-testid="stSidebar"] [data-baseweb="input"] > div {
+        background: #ffffff;
+    }
+    [data-testid="stSidebar"] [data-baseweb="select"] *,
+    [data-testid="stSidebar"] input {
+        color: #111827 !important;
+    }
+    [data-baseweb="popover"] [role="option"] {
+        color: #111827;
+    }
+    [data-testid="stSidebar"] .stButton > button {
+        background: #dc2626;
+        border: 1px solid #dc2626;
+        color: #ffffff;
+    }
+    [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
+        position: sticky;
+        bottom: 0.5rem;
+        z-index: 10;
+    }
+    [data-testid="stMetric"] {
+        padding: 1rem 1.1rem;
+        background: #ffffff;
+        border: 1px solid #e8eaf0;
+        border-radius: 14px;
+        box-shadow: 0 4px 16px rgba(17, 24, 39, 0.04);
+    }
+    [data-testid="stMetricLabel"] {
+        color: #667085;
+    }
+    .stButton > button {
+        border-radius: 10px;
+        font-weight: 600;
+        transition: transform 120ms ease, box-shadow 120ms ease;
+    }
+    .stButton > button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 5px 14px rgba(17, 24, 39, 0.12);
+    }
+    [data-testid="stDataFrame"] {
+        border: 1px solid #e8eaf0;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 initialize_database()
 seed_transactions()
 seed_current_transactions()
-seed_dispute_cases()
 
 
 with st.sidebar:
@@ -81,6 +143,7 @@ with st.sidebar:
     analyze = st.button(
         "🔍 Analyze Transaction",
         use_container_width=True,
+        type="primary",
     )
 
     if analyze:
@@ -99,13 +162,14 @@ with st.sidebar:
 
 if not st.session_state.show_report:
     st.title("🏦 Fraud Intelligence Center")
+    st.caption("Live transaction monitoring and dispute operations")
 
     metrics = DisputeWorkflow.get_dashboard_metrics()
 
     c1, c2, c3, c4, c5 = st.columns(5)
 
     c1.metric(
-        "Transactions",
+        "Transactions Today",
         metrics["transactions_today"],
     )
 
@@ -178,191 +242,147 @@ if not st.session_state.show_report:
     if current_transactions.empty:
         st.info("There are no current transactions to display.")
     else:
-        display_transactions = current_transactions[
-            [
-                "id",
-                "customer_name",
-                "merchant",
-                "merchant_category",
-                "amount",
-                "location",
-                "transaction_time",
-                "risk_score",
-                "risk_level",
-                "status",
-                "email_sent",
-            ]
-        ].copy()
         risk_icons = {
             "LOW": "🟢",
             "MEDIUM": "🟡",
             "HIGH": "🟠",
             "CRITICAL": "🔴",
         }
-        display_transactions["Risk flag"] = display_transactions[
-            "risk_level"
-        ].map(lambda level: f"{risk_icons.get(level, '')} {level}")
-        display_transactions["Email"] = display_transactions[
-            "email_sent"
-        ].map({0: "Not sent", 1: "Sent"})
-        display_transactions = display_transactions.rename(
-            columns={
-                "id": "Transaction ID",
-                "customer_name": "Customer",
-                "merchant": "Merchant",
-                "merchant_category": "Category",
-                "amount": "Amount (₹)",
-                "location": "Location",
-                "transaction_time": "Transaction time",
-                "risk_score": "Risk score",
-                "status": "Status",
-            }
+        st.markdown("#### Transactions · Email action")
+        st.caption(
+            "Email actions are available only for HIGH and CRITICAL "
+            "transactions."
         )
-        display_transactions = display_transactions.drop(
-            columns=["risk_level", "email_sent"]
-        )
-        st.dataframe(
-            display_transactions,
-            hide_index=True,
-            use_container_width=True,
-            height=420,
-        )
+        with st.container(height=420, border=True):
+            column_widths = [1.35, 1.35, 1.2, 1.2, 1.25]
+            headers = st.columns(column_widths)
+            for column, heading in zip(
+                headers,
+                (
+                    "Transaction / customer",
+                    "Merchant / category",
+                    "Amount / location",
+                    "Risk / status",
+                    "Email action",
+                ),
+            ):
+                column.markdown(f"**{heading}**")
+            st.divider()
 
-        eligible_transactions = current_transactions[
-            current_transactions["risk_level"].isin(["HIGH", "CRITICAL"])
-        ]
-        if not eligible_transactions.empty:
-            st.markdown("#### Customer email actions")
-            transaction_by_id = eligible_transactions.set_index("id")
-
-            def format_transaction_option(transaction_id):
-                transaction = transaction_by_id.loc[transaction_id]
-                return (
-                    f"#{transaction_id} · {transaction['customer_name']} · "
-                    f"{transaction['risk_level']} · "
-                    f"{transaction['merchant']}"
+            for transaction in current_transactions.itertuples(index=False):
+                transaction_id = transaction.id
+                row = st.columns(column_widths)
+                row[0].markdown(
+                    f"**#{transaction_id}**  \n{transaction.customer_name}"
+                )
+                row[1].markdown(
+                    f"{transaction.merchant}  \n"
+                    f"{transaction.merchant_category}"
+                )
+                row[2].markdown(
+                    f"**₹{transaction.amount:,.2f}**  \n"
+                    f"{transaction.location}"
+                )
+                row[3].markdown(
+                    f"{risk_icons.get(transaction.risk_level, '')} "
+                    f"**{transaction.risk_level}**  \n"
+                    f"{transaction.status}"
+                )
+                st.caption(
+                    f"Risk score {transaction.risk_score} · "
+                    f"{transaction.transaction_time} · "
+                    f"Email {'Sent' if transaction.email_sent else 'Not sent'}"
                 )
 
-            selected_id = st.selectbox(
-                "Select a HIGH or CRITICAL transaction",
-                eligible_transactions["id"].tolist(),
-                format_func=format_transaction_option,
-                key="email_transaction_id",
-            )
-            selected_transaction = transaction_by_id.loc[selected_id]
-            recipient = st.text_input(
-                "Customer email address",
-                value=selected_transaction["customer_email"],
-                key=f"recipient_email_{selected_id}",
-            )
-            preview_col, send_col = st.columns(2)
+                if transaction.risk_level in ("HIGH", "CRITICAL"):
+                    preview_clicked = row[4].button(
+                        "Email customer",
+                        use_container_width=True,
+                        key=f"email_customer_{transaction_id}",
+                    )
 
-            with preview_col:
-                preview_clicked = st.button(
-                    "Preview email",
-                    use_container_width=True,
-                    key=f"preview_email_{selected_id}",
-                )
+                    if preview_clicked:
+                        st.session_state.email_preview_transaction_id = (
+                            transaction_id
+                        )
 
-            if preview_clicked:
-                st.session_state.email_preview_transaction_id = selected_id
+                    if (
+                        st.session_state.get("email_preview_transaction_id")
+                        == transaction_id
+                    ):
+                        email_alert = AlertService.generate_customer_alert(
+                            customer_name=transaction.customer_name,
+                            amount=f"₹{transaction.amount:,.2f}",
+                            risk_level=transaction.risk_level,
+                            merchant=transaction.merchant,
+                            location=transaction.location,
+                            transaction_id=transaction_id,
+                        )
+                        st.markdown(email_alert["email_preview"])
+                        recipient = st.text_input(
+                            "Customer email address",
+                            value=transaction.customer_email,
+                            key=f"recipient_email_{transaction_id}",
+                        )
+                        already_sent = bool(transaction.email_sent)
+                        if already_sent:
+                            st.info(
+                                f"An email was already sent for transaction "
+                                f"#{transaction_id}."
+                            )
 
-            preview_is_current = (
-                st.session_state.get("email_preview_transaction_id")
-                == selected_id
-            )
-            email_alert = AlertService.generate_customer_alert(
-                customer_name=selected_transaction["customer_name"],
-                amount=f"₹{selected_transaction['amount']:,.2f}",
-                risk_level=selected_transaction["risk_level"],
-                merchant=selected_transaction["merchant"],
-                location=selected_transaction["location"],
-                transaction_id=selected_id,
-            )
-            if preview_is_current:
-                st.markdown(email_alert["email_preview"])
-
-            already_sent = bool(selected_transaction["email_sent"])
-            with send_col:
-                send_clicked = st.button(
-                    "Send email",
-                    use_container_width=True,
-                    disabled=not preview_is_current or already_sent,
-                    key=f"send_email_{selected_id}",
-                )
-
-            if already_sent:
-                st.info(
-                    f"An email was already sent for transaction #{selected_id}."
-                )
-
-            if send_clicked:
-                if not re.fullmatch(
-                    r"[^@\s]+@[^@\s]+\.[^@\s]+",
-                    recipient.strip(),
-                ):
-                    st.error("Enter a valid customer email address.")
+                        send_clicked = st.button(
+                            "Send email",
+                            disabled=already_sent,
+                            key=f"send_email_{transaction_id}",
+                        )
+                        if send_clicked:
+                            if not re.fullmatch(
+                                r"[^@\s]+@[^@\s]+\.[^@\s]+",
+                                recipient.strip(),
+                            ):
+                                st.error(
+                                    "Enter a valid customer email address."
+                                )
+                            else:
+                                try:
+                                    EmailService.send_customer_alert(
+                                        recipient=recipient.strip(),
+                                        subject=(
+                                            "Security Alert - Transaction "
+                                            "Verification Required"
+                                        ),
+                                        body=email_alert["email_preview"],
+                                    )
+                                except (
+                                    OSError,
+                                    RuntimeError,
+                                    ValueError,
+                                    smtplib.SMTPException,
+                                ) as error:
+                                    st.error(
+                                        f"Email could not be sent: {error}"
+                                    )
+                                else:
+                                    mark_current_transaction_email_sent(
+                                        transaction_id
+                                    )
+                                    st.session_state.email_send_confirmation = (
+                                        f"Email sent for transaction "
+                                        f"#{transaction_id}."
+                                    )
+                                    st.rerun()
                 else:
-                    try:
-                        EmailService.send_customer_alert(
-                            recipient=recipient.strip(),
-                            subject=(
-                                "Security Alert - Transaction Verification "
-                                "Required"
-                            ),
-                            body=email_alert["email_preview"],
-                        )
-                    except (
-                        OSError,
-                        RuntimeError,
-                        ValueError,
-                        smtplib.SMTPException,
-                    ) as error:
-                        st.error(f"Email could not be sent: {error}")
-                    else:
-                        mark_current_transaction_email_sent(selected_id)
-                        st.session_state.email_send_confirmation = (
-                            f"Email sent for transaction #{selected_id}."
-                        )
-                        st.rerun()
+                    row[4].caption("—")
 
-            confirmation = st.session_state.pop(
-                "email_send_confirmation",
-                None,
-            )
-            if confirmation:
-                st.success(confirmation)
+                st.divider()
 
-    st.subheader("Dispute Cases")
-    st.caption(
-        "Seeded examples cover common cardholder dispute reasons and "
-        "chargeback workflow stages."
-    )
-    dispute_cases = get_dispute_cases()
-    if dispute_cases.empty:
-        st.info("There are no dispute cases to display.")
-    else:
-        dispute_cases = dispute_cases.rename(
-            columns={
-                "case_id": "Case ID",
-                "transaction_id": "Transaction ID",
-                "customer_name": "Customer",
-                "merchant": "Merchant",
-                "amount": "Amount (₹)",
-                "dispute_reason": "Dispute reason",
-                "case_status": "Case status",
-                "evidence_status": "Evidence status",
-                "chargeback_stage": "Chargeback stage",
-                "response_deadline": "Response deadline",
-                "resolution": "Resolution",
-            }
+        confirmation = st.session_state.pop(
+            "email_send_confirmation",
+            None,
         )
-        st.dataframe(
-            dispute_cases,
-            hide_index=True,
-            use_container_width=True,
-            height=360,
-        )
+        if confirmation:
+            st.success(confirmation)
 
 else:
     result = st.session_state.workflow_result
@@ -422,7 +442,7 @@ else:
         )
 
     overview_tab, investigation_tab, communication_tab = st.tabs(
-        ["Overview", "🤖 AI Investigation", "📧 Customer Communication"]
+        ["Overview", "🤖 AI Summary", "📧 Customer Communication"]
     )
 
     with overview_tab:
@@ -455,45 +475,110 @@ else:
                 ("Unique categories", profile.get("unique_categories", 0)),
             ]
 
+            profile_table = pd.DataFrame(
+                profile_rows,
+                columns=["Profile", "Value"],
+            ).astype(str)
             st.dataframe(
-                pd.DataFrame(profile_rows, columns=["Profile", "Value"]),
+                profile_table,
                 hide_index=True,
                 use_container_width=True,
             )
 
         with right:
-            st.subheader("Detected Anomalies")
+            with st.container(border=True):
+                st.subheader("Detected Anomalies")
 
-            anomaly = result["anomaly_report"]
+                anomaly = result["anomaly_report"]
+                findings = [
+                    " ".join(finding.split())
+                    for finding in anomaly["findings"]
+                ]
 
-            if anomaly["findings"]:
-                st.markdown(
-                    "\n".join(f"- {finding}" for finding in anomaly["findings"])
-                )
-            else:
-                st.success("No anomalies detected.")
+                if findings:
+                    st.warning(f"{len(findings)} risk indicators detected.")
+                    st.markdown(
+                        "\n".join(f"- {finding}" for finding in findings)
+                    )
+                else:
+                    st.success("No anomalies detected.")
 
         with st.expander("Executive Summary"):
             st.markdown(DisputeWorkflow.executive_summary(result))
 
     with investigation_tab:
-        st.markdown(result["investigation_report"])
-
-    with communication_tab:
-        preview = AlertService.generate_customer_alert(
-            customer_name="Customer",
-            amount="₹95,000",
-            risk_level=risk_data["risk_level"],
-            merchant="Luxury Electronics",
-            location="Dubai",
+        st.subheader("Risk assessment")
+        risk_summary_cols = st.columns(3)
+        risk_summary_cols[0].metric(
+            "Risk level",
+            risk_data["risk_level"],
+        )
+        risk_summary_cols[1].metric(
+            "Fraud probability",
+            f"{risk_data['fraud_probability']}%",
+        )
+        risk_summary_cols[2].metric(
+            "Dispute probability",
+            f"{risk_data['dispute_probability']}%",
         )
 
-        st.markdown(preview["email_preview"])
+        st.info(
+            f"**Priority:** {risk_data['investigation_priority']}. "
+            f"**Risk score:** {risk_data['risk_score']}/100."
+        )
 
-        st.warning(
-            """
+        anomaly = result["anomaly_report"]
+        findings = [
+            " ".join(finding.split())
+            for finding in anomaly["findings"]
+        ]
+        with st.container(border=True):
+            st.markdown("#### Key indicators")
+            if findings:
+                st.markdown(
+                    "\n".join(f"- {finding}" for finding in findings[:3])
+                )
+            else:
+                st.success("No notable indicators were detected.")
+
+        with st.expander("Full AI investigation", expanded=False):
+            investigation_report = result.get("investigation_report")
+            if (
+                isinstance(investigation_report, str)
+                and investigation_report.strip()
+            ):
+                st.markdown(investigation_report)
+            else:
+                st.warning(
+                    "The AI service returned an empty investigation. "
+                    "Return to the dashboard and analyze the transaction "
+                    "again to retry."
+                )
+
+    with communication_tab:
+        if "transaction" not in result or "customer_name" not in result:
+            st.info(
+                "This investigation was created before transaction details "
+                "were saved. Return to the dashboard and analyze the "
+                "transaction again to generate an accurate communication "
+                "preview."
+            )
+        else:
+            transaction = result["transaction"]
+            preview = AlertService.generate_customer_alert(
+                customer_name=result["customer_name"],
+                amount=f"₹{transaction['amount']:,.2f}",
+                risk_level=risk_data["risk_level"],
+                merchant=transaction["merchant"],
+                location=transaction["location"],
+            )
+
+            st.markdown(preview["email_preview"])
+
+            st.warning(
+                """
 Preview Mode Only
 
 No email has been sent.
 """
-        )
+            )

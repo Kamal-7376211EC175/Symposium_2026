@@ -125,6 +125,14 @@ class DisputeWorkflow:
 
         return {
 
+            "customer_name": (
+                history.iloc[0]["customer_name"]
+                if not history.empty
+                else f"Customer {customer_id}"
+            ),
+
+            "transaction": transaction,
+
             # --------------------
             # Customer Profile
             # --------------------
