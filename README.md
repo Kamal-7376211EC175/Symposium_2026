@@ -1,3 +1,5 @@
+# Symposium_2026
+
 Enterprise Card Dispute V3 project
 
 ## Current transactions and customer email alerts
@@ -17,10 +19,3 @@ To send email, configure these environment variables before starting the app:
 
 Email delivery is disabled with an explicit configuration error until the
 required SMTP settings are present.
-
-The dashboard also creates a `dispute_cases` table and seeds 90 demo cases
-covering unauthorized and duplicate transactions, amount errors, non-receipt,
-defective or misdescribed goods/services, unprocessed refunds, canceled
-subscriptions, ATM issues, and recognized purchases disputed by the
-cardholder. Each case includes evidence status, chargeback stage, response
-deadline, and resolution.
